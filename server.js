@@ -12,6 +12,7 @@ const http = require('http');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const crypto = require('crypto');
 const { catalog, genreMap } = require('./data/catalog');
 
 const ROOT = __dirname;
