@@ -3,15 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>CineScope — ratings, reviews, cast &amp; where to watch</title>
+    <title>CinePlus — ratings, reviews, cast &amp; where to watch</title>
     <meta
       name="description"
-      content="Look up any film: audience ratings, reviews, full cast, and which services are streaming it right now."
+      content="Look up any film, Hollywood or Bollywood: audience ratings, reviews, full cast, and which services are streaming it right now."
     />
+    <script>
+      // Runs before the stylesheet paints, so a saved theme never flashes the
+      // default palette on first load.
+      (function () {
+        try {
+          var t = localStorage.getItem('cineplus:theme');
+          if (t && t !== 'auto') document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
     <link rel="stylesheet" href="/styles.css" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d0e13'/%3E%3Cpath d='M7 9h18v14H7z' fill='none' stroke='%23ffc857' stroke-width='2'/%3E%3Cpath d='M7 13h18M7 19h18M12 9v14M20 9v14' stroke='%23ffc857' stroke-width='1.4' opacity='.65'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23071a1f'/%3E%3Cpath d='M7 9h18v14H7z' fill='none' stroke='%23ff6b5b' stroke-width='2'/%3E%3Cpath d='M7 13h18M7 19h18M12 9v14M20 9v14' stroke='%23ff6b5b' stroke-width='1.4' opacity='.65'/%3E%3C/svg%3E"
     />
   </head>
   <body>
@@ -19,13 +29,18 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-        <a class="brand" href="#/" aria-label="CineScope home">
+        <a class="brand" href="#/" aria-label="CinePlus home">
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
             <rect x="4" y="7" width="24" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
             <path d="M4 13h24M4 19h24M11 7v18M21 7v18" stroke="currentColor" stroke-width="1.3" opacity=".6" />
           </svg>
           <span class="brand-name">Cine<span>Plus</span></span>
         </a>
+
+        <nav class="nav" aria-label="Sections">
+          <a class="nav-link" href="#/" data-nav="home">Home</a>
+          <a class="nav-link" href="#/bollywood" data-nav="bollywood">Bollywood</a>
+        </nav>
 
         <form class="search" id="search-form" role="search">
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -43,10 +58,19 @@
           <kbd class="search-hint">/</kbd>
         </form>
 
-        <label class="region">
-          <span class="region-label">Region</span>
-          <select id="region-select" aria-label="Streaming region"></select>
-        </label>
+        <div class="topbar-tools">
+          <label class="picker">
+            <span class="picker-label">Region</span>
+            <select id="region-select" aria-label="Streaming region"></select>
+          </label>
+
+          <label class="picker">
+            <span class="picker-label">Theme</span>
+            <select id="theme-select" aria-label="Colour theme"></select>
+          </label>
+
+          <div class="account" id="account"></div>
+        </div>
       </div>
       <div class="topbar-progress" id="progress" hidden></div>
     </header>
@@ -54,8 +78,9 @@
     <div class="demo-banner" id="demo-banner" hidden>
       <strong>Demo catalog.</strong>
       <span>
-        Showing 20 bundled films. Add a free TMDB API key to <code>.env</code> for the full database,
-        live reviews and streaming availability — see the README.
+        Showing 38 bundled films, Hollywood and Bollywood. Add a free TMDB API key to
+        <code>.env</code> for the full database, live reviews and streaming availability — see the
+        README.
       </span>
     </div>
 
@@ -63,10 +88,21 @@
 
     <footer class="footer">
       <p>
-        CineScope — built as a movie reference. Film data, ratings, reviews and streaming
+        CinePlus — built as a movie reference. Film data, ratings, reviews and streaming
         availability from
         <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>;
-        Atharv is a good coder and he wants to build a movie reference app. Check out the source code on
+        availability is powered by JustWatch. This product uses the TMDB API but is not endorsed or
+        certified by TMDB.
+      </p>
+      <p>
+        Atharv is a good coder and he wants to build a movie reference app. Check out the source code
+        on
+        <a
+          href="https://github.com/atharvpundir-cmd/mvierep"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >.
       </p>
     </footer>
 

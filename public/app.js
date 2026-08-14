@@ -1,5 +1,5 @@
 /**
- * CineScope frontend.
+ * CinePlus frontend.
  *
  * Hash-routed SPA, no build step. Routes:
  *   #/                 home
@@ -14,13 +14,26 @@ const progress = document.getElementById('progress');
 const searchForm = document.getElementById('search-form');
 const searchInput = document.getElementById('search-input');
 const regionSelect = document.getElementById('region-select');
+const themeSelect = document.getElementById('theme-select');
 const demoBanner = document.getElementById('demo-banner');
 
 const state = {
   config: { live: false, imageBase: 'https://image.tmdb.org/t/p', genres: {}, defaultRegion: 'US' },
   region: 'US',
+  theme: 'bombay',
+  user: null,
   token: 0, // guards against a slow response overwriting a newer view
 };
+
+// 'auto' is represented by removing data-theme entirely, which lets the
+// prefers-color-scheme block in the stylesheet take over.
+const THEMES = [
+  ['bombay', 'Bombay Night'],
+  ['daylight', 'Daylight'],
+  ['noir', 'Noir'],
+  ['neon', 'Neon'],
+  ['auto', 'Match system'],
+];
 
 const REGIONS = [
   ['US', 'United States'], ['GB', 'United Kingdom'], ['CA', 'Canada'], ['AU', 'Australia'],
@@ -76,19 +89,23 @@ function votesText(n) {
   return `${n} ratings`;
 }
 
+// Resolved through tokens rather than literals so the score ring recolours
+// with the theme like everything else.
 function ratingColor(r) {
-  if (r >= 7.5) return '#4ade80';
-  if (r >= 6) return '#ffc857';
-  if (r > 0) return '#f87171';
-  return 'rgba(255,255,255,.2)';
+  if (r >= 7.5) return 'var(--green)';
+  if (r >= 6) return 'var(--brand)';
+  if (r > 0) return 'var(--red)';
+  return 'var(--track)';
 }
 
-// Deterministic placeholder art so demo-mode cards look intentional, not broken.
-function placeholderColors(seed) {
+// Deterministic placeholder art so demo-mode cards look intentional, not
+// broken. Only the hue is derived here; saturation and lightness come from the
+// active theme, so the tiles stay legible on a light background too.
+function placeholderHues(seed) {
   let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < String(seed).length; i++) h = (h * 31 + String(seed).charCodeAt(i)) >>> 0;
   const hue = h % 360;
-  return { a: `hsl(${hue} 38% 26%)`, b: `hsl(${(hue + 40) % 360} 32% 11%)` };
+  return { h: hue, h2: (hue + 40) % 360 };
 }
 
 const starSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 17.3-6.2 3.7 1.6-7L2 9.2l7.1-.6L12 2l2.9 6.6 7.1.6-5.4 4.8 1.6 7z"/></svg>`;
@@ -98,6 +115,20 @@ const tvSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" w
 function setLoading(on) {
   progress.hidden = !on;
 }
+
+/* =================================================================== themes */
+
+function applyTheme(name) {
+  const known = THEMES.some(([id]) => id === name) ? name : 'bombay';
+  state.theme = known;
+  if (known === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = known;
+  try {
+    localStorage.setItem('cineplus:theme', known);
+  } catch {}
+}
+
+/* ===================================================================== data */
 
 async function api(endpoint, params = {}) {
   const url = new URL(`/api/${endpoint}`, location.origin);
@@ -116,14 +147,14 @@ async function api(endpoint, params = {}) {
 // Monogram cover art for when there is no poster. The title sits in the caption
 // below, so repeating it here would just read as a rendering bug.
 function posterFallbackHtml(title) {
-  const { a, b } = placeholderColors(title || 'x');
+  const { h, h2 } = placeholderHues(title || 'x');
   const letter =
     (title || '?')
       .replace(/^(the|a|an)\s+/i, '')
       .trim()
       .charAt(0)
       .toUpperCase() || '?';
-  return `<div class="poster-fallback" style="--ph-a:${a};--ph-b:${b}">
+  return `<div class="poster-fallback" style="--ph-h:${h};--ph-h2:${h2}">
       <span class="ph-letter" aria-hidden="true">${esc(letter)}</span>
     </div>`;
 }
@@ -148,11 +179,40 @@ function cardHtml(m) {
     </a>`;
 }
 
-function railHtml(title, items) {
+function railHtml(title, items, href) {
   if (!items?.length) return '';
   return `<section class="section">
-      <div class="section-head"><h2>${esc(title)}</h2></div>
+      <div class="section-head">
+        <h2>${esc(title)}</h2>
+        ${href ? `<a class="faint" href="${esc(href)}">See all →</a>` : ''}
+      </div>
       <div class="rail-wrap"><div class="rail">${items.map(cardHtml).join('')}</div></div>
+    </section>`;
+}
+
+// Shared by the home and Bollywood views, which differ only in their copy.
+function heroHtml(hero, eyebrow) {
+  if (!hero) return '';
+  const backdrop = img(hero.backdrop, 'w1280');
+  const { h, h2 } = placeholderHues(hero.title);
+  const bg = backdrop
+    ? `background-image:url('${esc(backdrop)}')`
+    : `background:linear-gradient(140deg, hsl(${h} var(--ph-s) var(--ph-l1)), hsl(${h2} var(--ph-s) var(--ph-l2)))`;
+
+  return `<section class="hero">
+      <div class="hero-bg" style="${bg}"></div>
+      <div class="hero-body"><div class="inner">
+        <div class="hero-eyebrow">${esc(eyebrow)}</div>
+        <h1>${esc(hero.title)}</h1>
+        <div class="factline">
+          ${hero.rating ? `<span class="card-badge" style="position:static">${starSvg}${hero.rating.toFixed(1)}</span>` : ''}
+          ${hero.year ? `<span>${esc(hero.year)}</span>` : ''}
+        </div>
+        <p class="hero-overview">${esc(hero.overview)}</p>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="#/movie/${hero.id}">${tvSvg} Details &amp; where to watch</a>
+        </div>
+      </div></div>
     </section>`;
 }
 
@@ -206,39 +266,34 @@ async function viewHome() {
   main.innerHTML = skeletonGrid(10);
   const data = await api('home');
 
-  const hero = data.hero;
-  const backdrop = hero ? img(hero.backdrop, 'w1280') : null;
-  const heroColors = hero ? placeholderColors(hero.title) : { a: '#241f3a', b: '#101018' };
+  const eyebrow = state.config.live ? 'Trending now' : 'Highest rated in the demo catalog';
 
-  const heroHtml = hero
-    ? `<section class="hero">
-        <div class="hero-bg" style="${
-          backdrop
-            ? `background-image:url('${esc(backdrop)}')`
-            : `background:linear-gradient(140deg, ${heroColors.a}, ${heroColors.b})`
-        }"></div>
-        <div class="hero-body"><div class="inner">
-          <div class="hero-eyebrow">${state.config.live ? 'Trending now' : 'Highest rated in the demo catalog'}</div>
-          <h1>${esc(hero.title)}</h1>
-          <div class="factline">
-            ${hero.rating ? `<span class="card-badge" style="position:static">${starSvg}${hero.rating.toFixed(1)}</span>` : ''}
-            ${hero.year ? `<span>${esc(hero.year)}</span>` : ''}
-          </div>
-          <p class="hero-overview">${esc(hero.overview)}</p>
-          <div class="btn-row">
-            <a class="btn btn-primary" href="#/movie/${hero.id}">${tvSvg} Details &amp; where to watch</a>
-          </div>
-        </div></div>
-      </section>`
-    : '';
-
-  main.innerHTML = `${heroHtml}<div class="page">
+  main.innerHTML = `${heroHtml(data.hero, eyebrow)}<div class="page">
       <section class="section">
         <div class="section-head"><h2>Browse by genre</h2></div>
         ${genreChipsHtml(null)}
       </section>
+      ${data.rails.map((r) => railHtml(r.title, r.items, r.href)).join('')}
+    </div>`;
+}
+
+async function viewBollywood() {
+  main.innerHTML = skeletonGrid(10);
+  const data = await api('bollywood');
+
+  main.innerHTML = `${heroHtml(data.hero, 'Bollywood')}<div class="page">
+      <section class="section">
+        <div class="section-head"><h2>Hindi cinema</h2></div>
+        <p class="muted" style="max-width:62ch">
+          Ratings, reviews, full cast and streaming availability for Bollywood, the same as
+          everywhere else on the site. Set your region to <strong>IN</strong> in the header for
+          accurate Indian streaming options.
+        </p>
+      </section>
       ${data.rails.map((r) => railHtml(r.title, r.items)).join('')}
     </div>`;
+
+  document.title = 'Bollywood — CinePlus';
 }
 
 async function viewSearch(query) {
@@ -515,7 +570,7 @@ async function viewMovie(id) {
       ${railHtml('More like this', m.similar)}
     </div>`;
 
-  document.title = `${m.title}${m.year ? ` (${m.year})` : ''} — CineScope`;
+  document.title = `${m.title}${m.year ? ` (${m.year})` : ''} — CinePlus`;
 }
 
 async function viewPerson(id) {
@@ -562,7 +617,159 @@ async function viewPerson(id) {
     ${railHtml('Also worked on', p.crew)}
     </div>`;
 
-  document.title = `${p.name} — CineScope`;
+  document.title = `${p.name} — CinePlus`;
+}
+
+/* ===================================================================== auth */
+
+// Always JSON, never a form post: the server rejects other content types,
+// which is what stops a cross-site form from reaching these endpoints.
+async function authApi(action, body) {
+  const res = await fetch(`/api/auth/${action}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({ error: 'Malformed response from server' }));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function renderAccount() {
+  const el = document.getElementById('account');
+  if (!el) return;
+
+  if (state.user) {
+    el.innerHTML = `<div class="account-in">
+        <span class="avatar" aria-hidden="true">${esc(initials(state.user.name))}</span>
+        <span class="account-name" title="${esc(state.user.email)}">${esc(state.user.name)}</span>
+        <button class="btn btn-sm" type="button" id="logout-btn">Sign out</button>
+      </div>`;
+  } else {
+    el.innerHTML = `<a class="btn btn-sm" href="#/login">Sign in</a>
+      <a class="btn btn-sm btn-primary" href="#/signup">Sign up</a>`;
+  }
+}
+
+function authFormHtml({ title, subtitle, fields, submit, alt, note }) {
+  return `<div class="auth-wrap"><div class="auth-card">
+      <h1>${esc(title)}</h1>
+      <p class="auth-sub">${esc(subtitle)}</p>
+      <div id="auth-error" hidden></div>
+      <form id="auth-form" novalidate>
+        ${fields}
+        <button class="btn btn-primary auth-submit" type="submit" id="auth-submit">${esc(submit)}</button>
+      </form>
+      <p class="auth-alt">${alt}</p>
+      ${note ? `<p class="auth-note">${note}</p>` : ''}
+    </div></div>`;
+}
+
+function showAuthError(message) {
+  const box = document.getElementById('auth-error');
+  if (!box) return;
+  box.className = 'auth-error';
+  box.textContent = message;
+  box.hidden = false;
+}
+
+// Both auth views share a submit path: disable, POST, then either land the user
+// back where they came from or surface the server's message verbatim.
+function wireAuthForm(action, collect) {
+  const form = document.getElementById('auth-form');
+  const submit = document.getElementById('auth-submit');
+  const original = submit.textContent;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.getElementById('auth-error').hidden = true;
+    submit.disabled = true;
+    submit.textContent = 'Working…';
+
+    try {
+      const { user } = await authApi(action, collect(form));
+      state.user = user;
+      renderAccount();
+      const back = sessionStorage.getItem('cineplus:after-auth');
+      sessionStorage.removeItem('cineplus:after-auth');
+      location.hash = back && !back.startsWith('#/login') && !back.startsWith('#/signup') ? back : '#/';
+    } catch (err) {
+      showAuthError(err.message);
+      submit.disabled = false;
+      submit.textContent = original;
+    }
+  });
+}
+
+function viewLogin() {
+  if (state.user) {
+    location.hash = '#/';
+    return;
+  }
+
+  main.innerHTML = authFormHtml({
+    title: 'Welcome back',
+    subtitle: 'Sign in to your CinePlus account.',
+    fields: `
+      <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" autocomplete="email" required autofocus />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" name="password" autocomplete="current-password" required />
+      </label>`,
+    submit: 'Sign in',
+    alt: 'New here? <a href="#/signup">Create an account</a>',
+    // Deliberately not naming the seeded account here - the credentials are
+    // printed to the server console on first run and listed in the README,
+    // which keeps the login form from advertising who has an account.
+    note: '',
+  });
+
+  wireAuthForm('login', (form) => ({
+    email: form.email.value,
+    password: form.password.value,
+  }));
+
+  document.title = 'Sign in — CinePlus';
+}
+
+function viewSignup() {
+  if (state.user) {
+    location.hash = '#/';
+    return;
+  }
+
+  main.innerHTML = authFormHtml({
+    title: 'Create your account',
+    subtitle: 'Free, and it stays on this server — no third party involved.',
+    fields: `
+      <label class="field">
+        <span>Name</span>
+        <input type="text" name="name" autocomplete="name" required autofocus />
+      </label>
+      <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" autocomplete="email" required />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" name="password" autocomplete="new-password" required minlength="8" />
+        <span class="field-hint">At least 8 characters.</span>
+      </label>`,
+    submit: 'Create account',
+    alt: 'Already have an account? <a href="#/login">Sign in</a>',
+  });
+
+  wireAuthForm('signup', (form) => ({
+    name: form.name.value,
+    email: form.email.value,
+    password: form.password.value,
+  }));
+
+  document.title = 'Sign up — CinePlus';
 }
 
 /* =================================================================== router */
@@ -574,15 +781,30 @@ function parseHash() {
   return { segments, query: new URLSearchParams(queryPart || '') };
 }
 
+function markActiveNav(segments) {
+  const current = segments.length === 0 ? 'home' : segments[0];
+  for (const link of document.querySelectorAll('.nav-link')) {
+    if (link.dataset.nav === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
 async function route() {
   const { segments, query } = parseHash();
   const myToken = ++state.token;
-  document.title = 'CineScope — ratings, reviews, cast & where to watch';
+  document.title = 'CinePlus — ratings, reviews, cast & where to watch';
   setLoading(true);
+  markActiveNav(segments);
 
   try {
     if (segments.length === 0) {
       await viewHome();
+    } else if (segments[0] === 'bollywood') {
+      await viewBollywood();
+    } else if (segments[0] === 'login') {
+      viewLogin();
+    } else if (segments[0] === 'signup') {
+      viewSignup();
     } else if (segments[0] === 'search') {
       await viewSearch(query.get('q') || '');
     } else if (segments[0] === 'genre' && segments[1]) {
@@ -624,10 +846,12 @@ searchForm.addEventListener('submit', (e) => {
 regionSelect.addEventListener('change', () => {
   state.region = regionSelect.value;
   try {
-    localStorage.setItem('cinescope:region', state.region);
+    localStorage.setItem('cineplus:region', state.region);
   } catch {}
   route();
 });
+
+themeSelect.addEventListener('change', () => applyTheme(themeSelect.value));
 
 // TMDB occasionally serves an artwork path that 404s. Swap in the same fallback
 // the no-artwork case uses rather than leaving a broken-image icon on the page.
@@ -688,6 +912,31 @@ document.addEventListener('click', (e) => {
     return;
   }
 
+  const logoutBtn = e.target.closest('#logout-btn');
+  if (logoutBtn) {
+    logoutBtn.disabled = true;
+    authApi('logout', {})
+      .catch(() => {})
+      .finally(() => {
+        state.user = null;
+        renderAccount();
+        route();
+      });
+    return;
+  }
+
+  // Remember where the visitor was so the auth form can return them to it.
+  const authLink = e.target.closest('a[href="#/login"], a[href="#/signup"]');
+  if (authLink) {
+    const here = location.hash || '#/';
+    if (!here.startsWith('#/login') && !here.startsWith('#/signup')) {
+      try {
+        sessionStorage.setItem('cineplus:after-auth', here);
+      } catch {}
+    }
+    return;
+  }
+
   const modal = e.target.closest('.modal');
   if (modal && !e.target.closest('.modal-inner')) modal.remove();
 });
@@ -722,17 +971,36 @@ async function boot() {
     return;
   }
 
-  let saved = null;
+  let savedRegion = null;
+  let savedTheme = null;
   try {
-    saved = localStorage.getItem('cinescope:region');
+    savedRegion = localStorage.getItem('cineplus:region');
+    savedTheme = localStorage.getItem('cineplus:theme');
   } catch {}
+
   state.region =
-    saved && REGIONS.some(([c]) => c === saved) ? saved : state.config.defaultRegion || 'US';
+    savedRegion && REGIONS.some(([c]) => c === savedRegion)
+      ? savedRegion
+      : state.config.defaultRegion || 'US';
 
   regionSelect.innerHTML = REGIONS.map(
     ([code, name]) =>
       `<option value="${code}" ${code === state.region ? 'selected' : ''}>${esc(code)} — ${esc(name)}</option>`
   ).join('');
+
+  applyTheme(savedTheme || 'bombay');
+  themeSelect.innerHTML = THEMES.map(
+    ([id, label]) =>
+      `<option value="${id}" ${id === state.theme ? 'selected' : ''}>${esc(label)}</option>`
+  ).join('');
+
+  // A failed /me is not fatal - it just means nobody is signed in.
+  try {
+    state.user = (await authApi('me')).user;
+  } catch {
+    state.user = null;
+  }
+  renderAccount();
 
   demoBanner.hidden = state.config.live;
 

@@ -1,23 +1,50 @@
 /* ============================================================== foundations */
 
-:root {
-  --bg: #0a0a0d;
-  --bg-elev: #121218;
-  --surface: #17171f;
-  --surface-2: #1e1e28;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
+/*
+ * Every colour on the site resolves through these tokens, so a theme is
+ * nothing more than a second block that redefines them. Anything that needs a
+ * literal colour belongs here, not at the point of use.
+ *
+ * Themes: bombay (default) · daylight · noir · neon, plus "auto", which is the
+ * absence of a data-theme attribute and follows prefers-color-scheme.
+ */
 
-  --text: #f4f4f7;
-  --text-dim: #a8a8b8;
-  --text-faint: #71717f;
+:root,
+:root[data-theme='bombay'] {
+  --bg: #06171c;
+  --bg-elev: #0a2129;
+  --surface: #0e2a34;
+  --surface-2: #143743;
+  --border: rgba(126, 232, 213, 0.13);
+  --border-strong: rgba(126, 232, 213, 0.26);
 
-  --gold: #ffc857;
-  --gold-dim: rgba(255, 200, 87, 0.14);
-  --accent: #8b6dff;
-  --accent-dim: rgba(139, 109, 255, 0.16);
-  --green: #4ade80;
-  --red: #f87171;
+  --text: #eafaf7;
+  --text-dim: #9cbcbe;
+  --text-faint: #6a8b90;
+
+  --brand: #ff6b5b;
+  --brand-dim: rgba(255, 107, 91, 0.16);
+  --brand-strong: #ff8a7d;
+  --on-brand: #24070a;
+  --accent: #7ee8d5;
+  --accent-dim: rgba(126, 232, 213, 0.16);
+  --accent-text: #7ee8d5;
+  --link: #7ee8d5;
+  --green: #5ce1a6;
+  --red: #ff7a7a;
+
+  --scrim: rgba(3, 12, 15, 0.92);
+  --scrim-soft: rgba(3, 12, 15, 0.55);
+  --track: rgba(234, 250, 247, 0.12);
+  --sheen: rgba(255, 255, 255, 0.14);
+  --stamp: rgba(234, 250, 247, 0.2);
+  --topbar-bg: rgba(6, 23, 28, 0.82);
+  --modal-bg: #02090b;
+
+  /* Deterministic poster art: JS supplies the hue, the theme the rest. */
+  --ph-s: 34%;
+  --ph-l1: 24%;
+  --ph-l2: 12%;
 
   --radius: 14px;
   --radius-sm: 9px;
@@ -25,6 +52,157 @@
 
   --page: min(1280px, 100% - 2.5rem);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+
+:root[data-theme='daylight'] {
+  --bg: #fbf6f0;
+  --bg-elev: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f2ebe2;
+  --border: rgba(28, 26, 23, 0.13);
+  --border-strong: rgba(28, 26, 23, 0.28);
+
+  --text: #1c1a17;
+  --text-dim: #5d564d;
+  --text-faint: #857c70;
+
+  --brand: #c8431d;
+  --brand-dim: rgba(200, 67, 29, 0.12);
+  --brand-strong: #a63615;
+  --on-brand: #fff6f2;
+  --accent: #0f7a72;
+  --accent-dim: rgba(15, 122, 114, 0.12);
+  --accent-text: #0b5d57;
+  --link: #0b5d57;
+  --green: #1a7f4b;
+  --red: #c0392b;
+
+  --scrim: rgba(255, 252, 248, 0.94);
+  --scrim-soft: rgba(255, 252, 248, 0.5);
+  --track: rgba(28, 26, 23, 0.12);
+  --sheen: rgba(255, 255, 255, 0.5);
+  --stamp: rgba(28, 26, 23, 0.22);
+  --topbar-bg: rgba(251, 246, 240, 0.86);
+  --modal-bg: #241f1a;
+
+  --ph-s: 42%;
+  --ph-l1: 74%;
+  --ph-l2: 88%;
+
+  --shadow: 0 18px 40px -22px rgba(60, 40, 20, 0.4);
+}
+
+:root[data-theme='noir'] {
+  --bg: #0b0b0b;
+  --bg-elev: #131313;
+  --surface: #191919;
+  --surface-2: #232323;
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.24);
+
+  --text: #f2f2f2;
+  --text-dim: #a6a6a6;
+  --text-faint: #767676;
+
+  --brand: #f2f2f2;
+  --brand-dim: rgba(242, 242, 242, 0.13);
+  --brand-strong: #ffffff;
+  --on-brand: #0b0b0b;
+  --accent: #b9b9b9;
+  --accent-dim: rgba(185, 185, 185, 0.14);
+  --accent-text: #d4d4d4;
+  --link: #d4d4d4;
+  --green: #d8d8d8;
+  --red: #8f8f8f;
+
+  --scrim: rgba(0, 0, 0, 0.93);
+  --scrim-soft: rgba(0, 0, 0, 0.55);
+  --track: rgba(255, 255, 255, 0.12);
+  --sheen: rgba(255, 255, 255, 0.14);
+  --stamp: rgba(255, 255, 255, 0.2);
+  --topbar-bg: rgba(11, 11, 11, 0.85);
+  --modal-bg: #000000;
+
+  --ph-s: 0%;
+  --ph-l1: 26%;
+  --ph-l2: 12%;
+}
+
+:root[data-theme='neon'] {
+  --bg: #08061a;
+  --bg-elev: #100c28;
+  --surface: #150f33;
+  --surface-2: #1e1745;
+  --border: rgba(0, 240, 255, 0.16);
+  --border-strong: rgba(0, 240, 255, 0.34);
+
+  --text: #f0eaff;
+  --text-dim: #a99fd4;
+  --text-faint: #7a71a8;
+
+  --brand: #ff2d95;
+  --brand-dim: rgba(255, 45, 149, 0.18);
+  --brand-strong: #ff5cae;
+  --on-brand: #1a0210;
+  --accent: #00f0ff;
+  --accent-dim: rgba(0, 240, 255, 0.16);
+  --accent-text: #00f0ff;
+  --link: #00f0ff;
+  --green: #3dffb0;
+  --red: #ff5f6d;
+
+  --scrim: rgba(5, 3, 16, 0.93);
+  --scrim-soft: rgba(5, 3, 16, 0.55);
+  --track: rgba(240, 234, 255, 0.13);
+  --sheen: rgba(255, 255, 255, 0.16);
+  --stamp: rgba(240, 234, 255, 0.22);
+  --topbar-bg: rgba(8, 6, 26, 0.84);
+  --modal-bg: #03020c;
+
+  --ph-s: 52%;
+  --ph-l1: 26%;
+  --ph-l2: 11%;
+}
+
+/* "Auto" leaves data-theme unset, so a light system preference lands here. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #fbf6f0;
+    --bg-elev: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f2ebe2;
+    --border: rgba(28, 26, 23, 0.13);
+    --border-strong: rgba(28, 26, 23, 0.28);
+
+    --text: #1c1a17;
+    --text-dim: #5d564d;
+    --text-faint: #857c70;
+
+    --brand: #c8431d;
+    --brand-dim: rgba(200, 67, 29, 0.12);
+    --brand-strong: #a63615;
+    --on-brand: #fff6f2;
+    --accent: #0f7a72;
+    --accent-dim: rgba(15, 122, 114, 0.12);
+    --accent-text: #0b5d57;
+    --link: #0b5d57;
+    --green: #1a7f4b;
+    --red: #c0392b;
+
+    --scrim: rgba(255, 252, 248, 0.94);
+    --scrim-soft: rgba(255, 252, 248, 0.5);
+    --track: rgba(28, 26, 23, 0.12);
+    --sheen: rgba(255, 255, 255, 0.5);
+    --stamp: rgba(28, 26, 23, 0.22);
+    --topbar-bg: rgba(251, 246, 240, 0.86);
+    --modal-bg: #241f1a;
+
+    --ph-s: 42%;
+    --ph-l1: 74%;
+    --ph-l2: 88%;
+
+    --shadow: 0 18px 40px -22px rgba(60, 40, 20, 0.4);
+  }
 }
 
 * {
@@ -74,7 +252,7 @@ button {
   top: 0;
   z-index: 200;
   background: var(--accent);
-  color: #fff;
+  color: var(--bg);
   padding: 0.7rem 1.1rem;
   border-radius: 0 0 8px 0;
 }
@@ -97,7 +275,7 @@ button {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: rgba(10, 10, 13, 0.82);
+  background: var(--topbar-bg);
   backdrop-filter: saturate(1.6) blur(14px);
   border-bottom: 1px solid var(--border);
 }
@@ -116,7 +294,7 @@ button {
   align-items: center;
   gap: 0.55rem;
   flex-shrink: 0;
-  color: var(--gold);
+  color: var(--brand);
 }
 .brand-mark {
   width: 28px;
@@ -129,7 +307,7 @@ button {
   color: var(--text);
 }
 .brand-name span {
-  color: var(--gold);
+  color: var(--brand);
 }
 
 .search {
@@ -187,19 +365,52 @@ button {
   opacity: 0;
 }
 
-.region {
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+.nav-link {
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 560;
+  color: var(--text-dim);
+  border: 1px solid transparent;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.nav-link:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+.nav-link[aria-current='page'] {
+  color: var(--brand);
+  background: var(--brand-dim);
+  border-color: var(--brand);
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.picker {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   flex-shrink: 0;
 }
-.region-label {
+.picker-label {
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--text-faint);
 }
-.region select {
+.picker select {
   height: 36px;
   padding: 0 0.6rem;
   border-radius: 8px;
@@ -210,11 +421,148 @@ button {
   cursor: pointer;
 }
 
+/* ================================================================== account */
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+.account-in {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.account-name {
+  font-size: 0.86rem;
+  font-weight: 560;
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn-sm {
+  height: 34px;
+  padding: 0 0.85rem;
+  font-size: 0.84rem;
+}
+
+/* =============================================================== auth pages */
+
+.auth-wrap {
+  width: var(--page);
+  margin: clamp(1.5rem, 6vh, 4rem) auto;
+  display: grid;
+  place-items: center;
+}
+.auth-card {
+  width: min(430px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 2rem 1.9rem;
+}
+.auth-card h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+.auth-sub {
+  margin: 0 0 1.5rem;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+}
+.field {
+  display: block;
+  margin-bottom: 1rem;
+}
+.field > span {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 560;
+  color: var(--text-dim);
+}
+.field input {
+  width: 100%;
+  height: 44px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+}
+.field input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.field-hint {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text-faint);
+}
+.auth-error {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: var(--red);
+  font-size: 0.87rem;
+}
+.auth-submit {
+  width: 100%;
+  justify-content: center;
+  margin-top: 0.4rem;
+}
+.auth-alt {
+  margin: 1.35rem 0 0;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--text-dim);
+}
+.auth-alt a {
+  color: var(--link);
+  font-weight: 560;
+}
+.auth-alt a:hover {
+  text-decoration: underline;
+}
+.auth-note {
+  margin: 1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-faint);
+  line-height: 1.5;
+}
+.auth-note code {
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+}
+
 .topbar-progress {
   position: absolute;
   inset: auto 0 -1px 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--gold), var(--accent), transparent);
+  background: linear-gradient(90deg, transparent, var(--brand), var(--accent), transparent);
   background-size: 40% 100%;
   animation: sweep 1s infinite linear;
 }
@@ -230,7 +578,7 @@ button {
 /* ============================================================== demo banner */
 
 .demo-banner {
-  background: linear-gradient(90deg, var(--gold-dim), transparent 70%);
+  background: linear-gradient(90deg, var(--brand-dim), transparent 70%);
   border-bottom: 1px solid var(--border);
   font-size: 0.86rem;
   color: var(--text-dim);
@@ -240,7 +588,7 @@ button {
   display: inline;
 }
 .demo-banner strong {
-  color: var(--gold);
+  color: var(--brand);
 }
 .demo-banner code {
   background: var(--surface-2);
@@ -329,8 +677,8 @@ h3 {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to top, var(--bg) 4%, rgba(10, 10, 13, 0.6) 45%, rgba(10, 10, 13, 0.25) 100%),
-    linear-gradient(to right, rgba(10, 10, 13, 0.92) 0%, rgba(10, 10, 13, 0.35) 55%, transparent 100%);
+    linear-gradient(to top, var(--bg) 4%, var(--scrim-soft) 45%, transparent 100%),
+    linear-gradient(to right, var(--scrim) 0%, var(--scrim-soft) 55%, transparent 100%);
 }
 .hero-body {
   position: relative;
@@ -346,7 +694,7 @@ h3 {
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  color: var(--gold);
+  color: var(--brand);
   font-weight: 600;
   margin-bottom: 0.7rem;
 }
@@ -441,13 +789,17 @@ h3 {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: linear-gradient(155deg, var(--ph-a, #2a2440), var(--ph-b, #14131c) 72%);
+  background: linear-gradient(
+    155deg,
+    hsl(var(--ph-h, 260) var(--ph-s) var(--ph-l1)),
+    hsl(var(--ph-h2, 300) var(--ph-s) var(--ph-l2)) 72%
+  );
 }
 .poster-fallback::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 68% 20%, rgba(255, 255, 255, 0.14), transparent 58%);
+  background: radial-gradient(circle at 68% 20%, var(--sheen), transparent 58%);
 }
 /* Film-strip perforations down both edges. */
 .poster-fallback::after {
@@ -456,10 +808,10 @@ h3 {
   inset: 0;
   background-image: repeating-linear-gradient(
       to bottom,
-      rgba(0, 0, 0, 0.34) 0 7px,
+      var(--scrim-soft) 0 7px,
       transparent 7px 18px
     ),
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.34) 0 7px, transparent 7px 18px);
+    repeating-linear-gradient(to bottom, var(--scrim-soft) 0 7px, transparent 7px 18px);
   background-size: 7px 100%, 7px 100%;
   background-position: 5px 0, calc(100% - 5px) 0;
   background-repeat: no-repeat, no-repeat;
@@ -469,8 +821,8 @@ h3 {
   font-size: 3.6rem;
   font-weight: 700;
   letter-spacing: -0.05em;
-  color: rgba(255, 255, 255, 0.2);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.4);
+  color: var(--stamp);
+  text-shadow: 0 2px 14px var(--scrim-soft);
 }
 .detail-poster .ph-letter {
   font-size: 6.5rem;
@@ -485,12 +837,12 @@ h3 {
   gap: 0.22rem;
   padding: 0.2rem 0.45rem 0.2rem 0.36rem;
   border-radius: 999px;
-  background: rgba(8, 8, 11, 0.82);
+  background: var(--scrim-soft);
   backdrop-filter: blur(6px);
   font-size: 0.76rem;
   font-weight: 640;
-  color: var(--gold);
-  border: 1px solid rgba(255, 200, 87, 0.24);
+  color: var(--brand);
+  border: 1px solid var(--brand-dim);
 }
 .card-badge svg {
   width: 12px;
@@ -543,14 +895,14 @@ h3 {
   flex-shrink: 0;
 }
 .btn-primary {
-  background: var(--gold);
-  border-color: var(--gold);
-  color: #17130a;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
   font-weight: 640;
 }
 .btn-primary:hover {
-  background: #ffd47d;
-  border-color: #ffd47d;
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
 }
 .btn-row {
   display: flex;
@@ -581,8 +933,8 @@ h3 {
 }
 .chip[aria-current='true'] {
   background: var(--accent-dim);
-  border-color: rgba(139, 109, 255, 0.5);
-  color: #cfc2ff;
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ============================================================ movie detail */
@@ -599,8 +951,8 @@ h3 {
   background-size: cover;
   background-position: center 20%;
   opacity: 0.42;
-  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0) 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 0%, transparent 100%);
 }
 
 .detail-grid {
@@ -635,7 +987,7 @@ h3 {
   color: var(--text-faint);
 }
 .detail-tagline {
-  color: var(--gold);
+  color: var(--brand);
   font-style: italic;
   margin-top: 0.5rem;
   font-size: 1rem;
@@ -688,12 +1040,12 @@ h3 {
 }
 .ring .track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.1);
+  stroke: var(--track);
   stroke-width: 4;
 }
 .ring .bar {
   fill: none;
-  stroke: var(--ring-color, var(--gold));
+  stroke: var(--ring-color, var(--brand));
   stroke-width: 4;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -797,20 +1149,20 @@ h3 {
   letter-spacing: 0.04em;
 }
 .tag-stream {
-  background: rgba(74, 222, 128, 0.16);
+  background: color-mix(in srgb, var(--green) 16%, transparent);
   color: var(--green);
 }
 .tag-free {
-  background: rgba(96, 165, 250, 0.16);
-  color: #93c5fd;
+  background: var(--accent-dim);
+  color: var(--accent-text);
 }
 .tag-rent {
-  background: var(--gold-dim);
-  color: var(--gold);
+  background: var(--brand-dim);
+  color: var(--brand);
 }
 .tag-buy {
   background: var(--accent-dim);
-  color: #cfc2ff;
+  color: var(--accent-text);
 }
 
 .providers {
@@ -847,7 +1199,7 @@ h3 {
   display: grid;
   place-items: center;
   background: var(--accent-dim);
-  color: #cfc2ff;
+  color: var(--accent-text);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -954,7 +1306,7 @@ h3 {
   display: grid;
   place-items: center;
   background: var(--accent-dim);
-  color: #cfc2ff;
+  color: var(--accent-text);
   font-weight: 650;
   font-size: 0.9rem;
   flex-shrink: 0;
@@ -977,8 +1329,8 @@ h3 {
   gap: 0.25rem;
   padding: 0.24rem 0.6rem;
   border-radius: 999px;
-  background: var(--gold-dim);
-  color: var(--gold);
+  background: var(--brand-dim);
+  color: var(--brand);
   font-size: 0.82rem;
   font-weight: 650;
   flex-shrink: 0;
@@ -1068,7 +1420,7 @@ h3 {
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background: rgba(5, 5, 8, 0.86);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
 }
 .modal-inner {
@@ -1076,7 +1428,7 @@ h3 {
   aspect-ratio: 16 / 9;
   border-radius: var(--radius);
   overflow: hidden;
-  background: #000;
+  background: var(--modal-bg);
   box-shadow: var(--shadow);
 }
 .modal iframe {
@@ -1118,7 +1470,7 @@ h3 {
   height: 34px;
   margin: 0 auto 1rem;
   border: 3px solid var(--border);
-  border-top-color: var(--gold);
+  border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.75s linear infinite;
 }
@@ -1163,6 +1515,20 @@ h3 {
 
 /* =============================================================== responsive */
 
+/* Brand + nav + search + two pickers + account is a lot for one row; shed the
+   picker captions before anything starts to squash. */
+@media (max-width: 1080px) {
+  .topbar-inner {
+    gap: 0.85rem;
+  }
+  .picker-label {
+    display: none;
+  }
+  .search {
+    max-width: 340px;
+  }
+}
+
 @media (max-width: 900px) {
   .detail-grid,
   .person-grid {
@@ -1195,8 +1561,21 @@ h3 {
   .search-hint {
     display: none;
   }
-  .region {
-    margin-left: auto;
+  .nav {
+    order: 2;
+  }
+  .topbar-tools {
+    order: 4;
+    flex-basis: 100%;
+    gap: 0.7rem;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .picker-label {
+    display: none;
+  }
+  .account-name {
+    display: none;
   }
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));

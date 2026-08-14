@@ -14,6 +14,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const { catalog, genreMap } = require('./data/catalog');
+const users = require('./data/users');
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -119,6 +120,7 @@ function toCard(m) {
     votes: m.vote_count || 0,
     overview: m.overview || '',
     genreIds: m.genre_ids || (m.genres || []).map((g) => g.id),
+    industry: m.original_language === 'hi' ? 'Bollywood' : null,
   };
 }
 
@@ -133,8 +135,18 @@ function offlineCard(m) {
     votes: m.votes,
     overview: m.overview,
     genreIds: m.genreIds,
+    industry: m.industry || null,
   };
 }
+
+// TMDB has no "Bollywood" flag, so Hindi as the original language is the usable
+// proxy. The vote floor keeps one-vote uploads out of the rated lists.
+const HINDI_QUERY = (extra = {}) => ({
+  with_original_language: 'hi',
+  include_adult: 'false',
+  'vote_count.gte': 50,
+  ...extra,
+});
 
 function pickCertification(releaseDates, region) {
   const results = releaseDates?.results || [];
@@ -187,22 +199,26 @@ const routes = {
   async home({ region }) {
     if (!LIVE) {
       const all = catalog.map(offlineCard);
+      const hollywood = all.filter((m) => m.industry !== 'Bollywood');
+      const bollywood = all.filter((m) => m.industry === 'Bollywood');
       const byRating = [...all].sort((a, b) => b.rating - a.rating);
       return {
         hero: byRating[0],
         rails: [
-          { title: 'Trending this week', items: all.slice(0, 10) },
+          { title: 'Trending this week', items: hollywood.slice(0, 10) },
+          { title: 'Bollywood favourites', items: bollywood, href: '#/bollywood' },
           { title: 'Top rated', items: byRating.slice(0, 12) },
-          { title: 'Modern classics', items: all.slice(10) },
+          { title: 'Modern classics', items: hollywood.slice(10) },
         ],
       };
     }
 
-    const [trending, popular, topRated, nowPlaying] = await Promise.all([
+    const [trending, popular, topRated, nowPlaying, bollywood] = await Promise.all([
       tmdb('/trending/movie/week'),
       tmdb('/movie/popular', { region }),
       tmdb('/movie/top_rated'),
       tmdb('/movie/now_playing', { region }),
+      tmdb('/discover/movie', HINDI_QUERY({ sort_by: 'popularity.desc' })),
     ]);
 
     const trendingCards = (trending.results || []).map(toCard);
@@ -211,8 +227,69 @@ const routes = {
       rails: [
         { title: 'Trending this week', items: trendingCards },
         { title: 'In theatres now', items: (nowPlaying.results || []).map(toCard) },
+        {
+          title: 'Bollywood right now',
+          items: (bollywood.results || []).map(toCard),
+          href: '#/bollywood',
+        },
         { title: 'Popular right now', items: (popular.results || []).map(toCard) },
         { title: 'Top rated of all time', items: (topRated.results || []).map(toCard) },
+      ],
+    };
+  },
+
+  // Hindi-language cinema gets its own shelf rather than being buried in the
+  // global popularity lists, which are overwhelmingly English-language.
+  async bollywood() {
+    if (!LIVE) {
+      const all = catalog.filter((m) => m.industry === 'Bollywood').map(offlineCard);
+      const byRating = [...all].sort((a, b) => b.rating - a.rating);
+      const byYear = [...all].sort((a, b) => Number(b.year) - Number(a.year));
+      return {
+        hero: byRating[0] || null,
+        rails: [
+          { title: 'Essential Bollywood', items: all },
+          { title: 'Highest rated', items: byRating.slice(0, 12) },
+          { title: 'Newest first', items: byYear.slice(0, 12) },
+          { title: 'The classics', items: byYear.filter((m) => Number(m.year) < 2005) },
+        ],
+      };
+    }
+
+    const thisYear = new Date().getUTCFullYear();
+    const [popular, topRated, recent, classics] = await Promise.all([
+      tmdb('/discover/movie', HINDI_QUERY({ sort_by: 'popularity.desc' })),
+      tmdb(
+        '/discover/movie',
+        HINDI_QUERY({ sort_by: 'vote_average.desc', 'vote_count.gte': 200 })
+      ),
+      tmdb(
+        '/discover/movie',
+        HINDI_QUERY({
+          sort_by: 'primary_release_date.desc',
+          'primary_release_date.lte': new Date().toISOString().slice(0, 10),
+          'vote_count.gte': 20,
+        })
+      ),
+      tmdb(
+        '/discover/movie',
+        HINDI_QUERY({
+          sort_by: 'vote_average.desc',
+          'primary_release_date.lte': '2005-12-31',
+          'vote_count.gte': 80,
+        })
+      ),
+    ]);
+
+    const cards = (d) => (d.results || []).map(toCard);
+    const popularCards = cards(popular);
+    return {
+      hero: popularCards.find((m) => m.backdrop) || popularCards[0] || null,
+      rails: [
+        { title: 'Popular in Hindi cinema', items: popularCards },
+        { title: 'Highest rated of all time', items: cards(topRated) },
+        { title: `Released recently (${thisYear})`, items: cards(recent) },
+        { title: 'The classics', items: cards(classics) },
       ],
     };
   },
@@ -440,6 +517,189 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+/* ----------------------------------------------------------------- auth i/o */
+
+const SESSION_COOKIE = 'cineplus_session';
+const MAX_BODY_BYTES = 8 * 1024;
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return out;
+}
+
+function setSessionCookie(res, token, maxAge) {
+  // HttpOnly so a scripted XSS cannot read it; SameSite=Lax so it is not
+  // attached to cross-site form posts. Secure is set only behind HTTPS,
+  // otherwise the cookie would be dropped on http://localhost during dev.
+  const secure = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
+  res.setHeader(
+    'set-cookie',
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('set-cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY_BYTES) {
+        const err = new Error('Request body too large');
+        err.status = 413;
+        // Stop accumulating but leave the socket up long enough to answer;
+        // tearing it down here would surface as a connection reset instead.
+        err.dropSocket = true;
+        req.removeAllListeners('data');
+        req.removeAllListeners('end');
+        req.pause();
+        reject(err);
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        const err = new Error('Body must be valid JSON');
+        err.status = 400;
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+// Throttles password guessing per email+IP. In-memory, so it resets on restart
+// - proportionate for a single-process app, and it costs an attacker far more
+// than it costs a person who mistyped their password twice.
+const loginAttempts = new Map();
+const ATTEMPT_LIMIT = 8;
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+
+function attemptKey(req, email) {
+  const ip = req.socket.remoteAddress || '?';
+  return `${ip}|${String(email || '').toLowerCase()}`;
+}
+
+function tooManyAttempts(key) {
+  const rec = loginAttempts.get(key);
+  if (!rec) return false;
+  if (Date.now() - rec.first > ATTEMPT_WINDOW_MS) {
+    loginAttempts.delete(key);
+    return false;
+  }
+  return rec.count >= ATTEMPT_LIMIT;
+}
+
+function noteFailure(key) {
+  const rec = loginAttempts.get(key);
+  if (!rec || Date.now() - rec.first > ATTEMPT_WINDOW_MS) {
+    loginAttempts.set(key, { count: 1, first: Date.now() });
+  } else {
+    rec.count++;
+  }
+  if (loginAttempts.size > 5000) loginAttempts.clear();
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function validateSignup({ name, email, password }) {
+  const clean = { name: String(name || '').trim(), email: String(email || '').trim(), password: String(password || '') };
+  if (clean.name.length < 2 || clean.name.length > 60) return 'Name must be 2-60 characters.';
+  if (!EMAIL_RE.test(clean.email)) return 'Enter a valid email address.';
+  if (clean.password.length < 8) return 'Password must be at least 8 characters.';
+  if (clean.password.length > 200) return 'Password is too long.';
+  return null;
+}
+
+async function handleAuth(req, res, url) {
+  const action = url.pathname.slice('/api/auth/'.length);
+  const cookies = parseCookies(req);
+
+  if (action === 'me') {
+    const user = users.userForToken(cookies[SESSION_COOKIE]);
+    sendJson(res, 200, { user: users.publicUser(user) });
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'Use POST for this endpoint.' });
+    return;
+  }
+
+  // Requiring a JSON content type means a cross-site <form> post cannot reach
+  // these handlers: forms can only send urlencoded/multipart, and anything
+  // else triggers a CORS preflight this server never approves.
+  if (!String(req.headers['content-type'] || '').includes('application/json')) {
+    sendJson(res, 415, { error: 'Content-Type must be application/json.' });
+    return;
+  }
+
+  if (action === 'logout') {
+    users.destroySession(cookies[SESSION_COOKIE]);
+    clearSessionCookie(res);
+    sendJson(res, 200, { user: null });
+    return;
+  }
+
+  const body = await readJsonBody(req);
+
+  if (action === 'signup') {
+    const problem = validateSignup(body);
+    if (problem) {
+      sendJson(res, 400, { error: problem });
+      return;
+    }
+    if (users.findByEmail(body.email)) {
+      sendJson(res, 409, { error: 'An account with that email already exists.' });
+      return;
+    }
+    const user = users.createUser(body);
+    const { token, maxAge } = users.createSession(user.id);
+    setSessionCookie(res, token, maxAge);
+    sendJson(res, 201, { user: users.publicUser(user) });
+    return;
+  }
+
+  if (action === 'login') {
+    const key = attemptKey(req, body.email);
+    if (tooManyAttempts(key)) {
+      sendJson(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+      return;
+    }
+
+    const user = users.findByEmail(body.email);
+    const ok = user && users.verifyPassword(String(body.password || ''), user.password);
+    if (!ok) {
+      noteFailure(key);
+      // Deliberately identical for "no such account" and "wrong password", so
+      // the form cannot be used to enumerate who has signed up.
+      sendJson(res, 401, { error: 'Email or password is incorrect.' });
+      return;
+    }
+
+    loginAttempts.delete(key);
+    const { token, maxAge } = users.createSession(user.id);
+    setSessionCookie(res, token, maxAge);
+    sendJson(res, 200, { user: users.publicUser(user) });
+    return;
+  }
+
+  sendJson(res, 404, { error: `Unknown auth endpoint: ${action}` });
+}
+
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -497,6 +757,23 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Auth is path-segment routed and needs the raw req/res for cookies and the
+  // request body, so it is handled before the query-param route table.
+  if (pathname.startsWith('/api/auth/')) {
+    try {
+      await handleAuth(req, res, url);
+    } catch (err) {
+      const status = err.status >= 400 && err.status < 600 ? err.status : 500;
+      console.error('[api/auth]', err.message);
+      if (err.dropSocket) {
+        res.setHeader('connection', 'close');
+        res.on('finish', () => req.destroy());
+      }
+      if (!res.headersSent) sendJson(res, status, { error: err.message || 'Request failed' });
+    }
+    return;
+  }
+
   const name = pathname.slice('/api/'.length).split('/')[0];
   const handler = Object.prototype.hasOwnProperty.call(routes, name) ? routes[name] : null;
   if (!handler) {
@@ -516,8 +793,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/* --------------------------------------------------------------- bootstrap */
+
+const SEED = {
+  name: process.env.SEED_NAME || 'Atharv Pundir',
+  email: (process.env.SEED_EMAIL || 'atharv@cineplus.app').toLowerCase(),
+  password: process.env.SEED_PASSWORD || 'CinePlus@2026',
+};
+const seeded = users.ensureAccount(SEED);
+users.pruneSessions();
+
 server.listen(PORT, () => {
-  console.log(`\n  CineScope  ->  http://localhost:${PORT}\n`);
+  console.log(`\n  CinePlus  ->  http://localhost:${PORT}\n`);
+  if (seeded) {
+    console.log('  Seeded a starter account so you can sign in immediately:');
+    console.log(`    email:    ${seeded.email}`);
+    console.log(`    password: ${seeded.password}`);
+    console.log('  Change it, or set SEED_EMAIL / SEED_PASSWORD in .env before first run.\n');
+  } else {
+    console.log(`  Accounts: ${users.count()} registered (sign in at /#/login)\n`);
+  }
   if (LIVE) {
     console.log(
       `  TMDB: live (${API_TOKEN ? 'v4 read token' : 'v3 api key'}), region ${DEFAULT_REGION}\n`
