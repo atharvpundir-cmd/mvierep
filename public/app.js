@@ -640,6 +640,13 @@ function renderAccount() {
   const el = document.getElementById('account');
   if (!el) return;
 
+  // Deployments without a writable account store report accounts: false. Leave
+  // the slot empty rather than offering a sign-in that cannot work.
+  if (state.config.accounts === false) {
+    el.innerHTML = '';
+    return;
+  }
+
   if (state.user) {
     el.innerHTML = `<div class="account-in">
         <span class="avatar" aria-hidden="true">${esc(initials(state.user.name))}</span>
@@ -801,10 +808,15 @@ async function route() {
       await viewHome();
     } else if (segments[0] === 'bollywood') {
       await viewBollywood();
-    } else if (segments[0] === 'login') {
-      viewLogin();
-    } else if (segments[0] === 'signup') {
-      viewSignup();
+    } else if (segments[0] === 'login' || segments[0] === 'signup') {
+      // A bookmarked or hand-typed auth link must not land on a dead form when
+      // the deployment has accounts switched off.
+      if (state.config.accounts === false) {
+        location.replace('#/');
+        return;
+      }
+      if (segments[0] === 'login') viewLogin();
+      else viewSignup();
     } else if (segments[0] === 'search') {
       await viewSearch(query.get('q') || '');
     } else if (segments[0] === 'genre' && segments[1]) {
@@ -978,10 +990,15 @@ async function boot() {
     savedTheme = localStorage.getItem('cineplus:theme');
   } catch {}
 
-  state.region =
-    savedRegion && REGIONS.some(([c]) => c === savedRegion)
-      ? savedRegion
-      : state.config.defaultRegion || 'US';
+  // The server may report a region detected from the visitor's own location. It
+  // is only usable if the selector can represent it, otherwise the dropdown
+  // would read "US" while the where-to-watch panel showed another country.
+  const known = (code) => Boolean(code) && REGIONS.some(([c]) => c === code);
+  state.region = known(savedRegion)
+    ? savedRegion
+    : known(state.config.defaultRegion)
+      ? state.config.defaultRegion
+      : 'US';
 
   regionSelect.innerHTML = REGIONS.map(
     ([code, name]) =>
@@ -994,11 +1011,15 @@ async function boot() {
       `<option value="${id}" ${id === state.theme ? 'selected' : ''}>${esc(label)}</option>`
   ).join('');
 
-  // A failed /me is not fatal - it just means nobody is signed in.
-  try {
-    state.user = (await authApi('me')).user;
-  } catch {
-    state.user = null;
+  // A failed /me is not fatal - it just means nobody is signed in. Where
+  // accounts are switched off the endpoint is gone, so skip the round trip.
+  state.user = null;
+  if (state.config.accounts !== false) {
+    try {
+      state.user = (await authApi('me')).user;
+    } catch {
+      state.user = null;
+    }
   }
   renderAccount();
 

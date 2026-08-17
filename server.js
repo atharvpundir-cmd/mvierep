@@ -57,6 +57,12 @@ const LIVE = Boolean(API_KEY || API_TOKEN);
 const TMDB_BASE = (process.env.TMDB_BASE || 'https://api.themoviedb.org/3').replace(/\/$/, '');
 const DEFAULT_REGION = (process.env.TMDB_REGION || 'US').trim().toUpperCase();
 
+// Accounts are backed by a JSON file on disk (see data/users.js). Read-only
+// hosts - Vercel and friends - cannot support that, and a signup that silently
+// evaporates is worse than none, so the whole feature is switchable off. The
+// API refuses the endpoints and the client hides the UI; local dev is default-on.
+const ACCOUNTS_ENABLED = process.env.DISABLE_ACCOUNTS !== '1';
+
 /* -------------------------------------------------------------- tmdb fetch */
 
 // Small TTL cache: TMDB rate-limits, and the rails re-request the same lists.
@@ -187,10 +193,13 @@ function normaliseProviders(block, region) {
 /* ---------------------------------------------------------------- handlers */
 
 const routes = {
-  async config() {
+  async config({ region }) {
     return {
       live: LIVE,
-      defaultRegion: DEFAULT_REGION,
+      // The region the dispatcher resolved for this request, which may have come
+      // from the visitor's own geography rather than the server default.
+      defaultRegion: region || DEFAULT_REGION,
+      accounts: ACCOUNTS_ENABLED,
       imageBase: 'https://image.tmdb.org/t/p',
       genres: genreMap,
     };
@@ -748,7 +757,9 @@ async function serveStatic(res, pathname) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
+// Exported so a serverless host can drive it directly. It is the same function
+// the local http server runs, so there is one request path to reason about.
+async function handleRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const { pathname } = url;
 
@@ -760,6 +771,10 @@ const server = http.createServer(async (req, res) => {
   // Auth is path-segment routed and needs the raw req/res for cookies and the
   // request body, so it is handled before the query-param route table.
   if (pathname.startsWith('/api/auth/')) {
+    if (!ACCOUNTS_ENABLED) {
+      sendJson(res, 503, { error: 'Accounts are disabled on this deployment.' });
+      return;
+    }
     try {
       await handleAuth(req, res, url);
     } catch (err) {
@@ -782,7 +797,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   const params = Object.fromEntries(url.searchParams);
-  params.region = (params.region || DEFAULT_REGION).toUpperCase();
+  // Streaming rights are territorial, so the region drives every where-to-watch
+  // answer. A visitor's explicit choice wins; failing that we use the country the
+  // edge resolved for them, so someone in India sees Indian services without
+  // touching the selector. TMDB_REGION is the last resort.
+  params.region = (params.region || geoRegion(req) || DEFAULT_REGION).toUpperCase();
 
   try {
     sendJson(res, 200, await handler(params));
@@ -791,34 +810,54 @@ const server = http.createServer(async (req, res) => {
     console.error(`[api/${name}]`, err.message);
     sendJson(res, status, { error: err.message || 'Upstream request failed' });
   }
-});
+}
+
+// Vercel and most CDNs attach the visitor's ISO country code to the request.
+// Anything that is not two letters (including the "XX" some edges send for
+// unknown) is discarded so it cannot poison the TMDB query.
+function geoRegion(req) {
+  const raw = req.headers['x-vercel-ip-country'] || req.headers['cf-ipcountry'] || '';
+  const code = String(raw).trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && code !== 'XX' ? code : null;
+}
+
+const server = http.createServer(handleRequest);
 
 /* --------------------------------------------------------------- bootstrap */
 
-const SEED = {
-  name: process.env.SEED_NAME || 'Atharv Pundir',
-  email: (process.env.SEED_EMAIL || 'atharv@cineplus.app').toLowerCase(),
-  password: process.env.SEED_PASSWORD || 'CinePlus@2026',
-};
-const seeded = users.ensureAccount(SEED);
-users.pruneSessions();
+// Only when run as a program. A serverless host imports this file for its
+// exported handler, and must not bind a port - nor touch the account store,
+// whose first write would fail on a read-only filesystem.
+if (require.main === module) {
+  const SEED = {
+    name: process.env.SEED_NAME || 'Atharv Pundir',
+    email: (process.env.SEED_EMAIL || 'atharv@cineplus.app').toLowerCase(),
+    password: process.env.SEED_PASSWORD || 'CinePlus@2026',
+  };
+  const seeded = ACCOUNTS_ENABLED ? users.ensureAccount(SEED) : null;
+  if (ACCOUNTS_ENABLED) users.pruneSessions();
 
-server.listen(PORT, () => {
-  console.log(`\n  CinePlus  ->  http://localhost:${PORT}\n`);
-  if (seeded) {
-    console.log('  Seeded a starter account so you can sign in immediately:');
-    console.log(`    email:    ${seeded.email}`);
-    console.log(`    password: ${seeded.password}`);
-    console.log('  Change it, or set SEED_EMAIL / SEED_PASSWORD in .env before first run.\n');
-  } else {
-    console.log(`  Accounts: ${users.count()} registered (sign in at /#/login)\n`);
-  }
-  if (LIVE) {
-    console.log(
-      `  TMDB: live (${API_TOKEN ? 'v4 read token' : 'v3 api key'}), region ${DEFAULT_REGION}\n`
-    );
-  } else {
-    console.log('  TMDB: no key found - serving the bundled demo catalog.');
-    console.log('  Add TMDB_API_KEY=... to .env for live ratings, reviews and streaming.\n');
-  }
-});
+  server.listen(PORT, () => {
+    console.log(`\n  CinePlus  ->  http://localhost:${PORT}\n`);
+    if (!ACCOUNTS_ENABLED) {
+      console.log('  Accounts: disabled (DISABLE_ACCOUNTS=1)\n');
+    } else if (seeded) {
+      console.log('  Seeded a starter account so you can sign in immediately:');
+      console.log(`    email:    ${seeded.email}`);
+      console.log(`    password: ${seeded.password}`);
+      console.log('  Change it, or set SEED_EMAIL / SEED_PASSWORD in .env before first run.\n');
+    } else {
+      console.log(`  Accounts: ${users.count()} registered (sign in at /#/login)\n`);
+    }
+    if (LIVE) {
+      console.log(
+        `  TMDB: live (${API_TOKEN ? 'v4 read token' : 'v3 api key'}), region ${DEFAULT_REGION}\n`
+      );
+    } else {
+      console.log('  TMDB: no key found - serving the bundled demo catalog.');
+      console.log('  Add TMDB_API_KEY=... to .env for live ratings, reviews and streaming.\n');
+    }
+  });
+}
+
+module.exports = { handler: handleRequest };

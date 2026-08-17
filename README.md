@@ -153,6 +153,34 @@ Any host that runs Node works — set the environment variables rather than ship
 TMDB_API_KEY=xxx SEED_PASSWORD=something-strong COOKIE_SECURE=1 PORT=8080 node server.js
 ```
 
+### Vercel
+
+The repo deploys as-is. `public/` is served from the CDN and `api/[...path].js` hands every
+`/api/*` request to the same `handleRequest` the local server uses, so there is one request
+path to reason about. `server.js` only binds a port when run directly (`require.main`), which
+is what lets the same file work in both places.
+
+Set these in **Project → Settings → Environment Variables**:
+
+| Name | Value |
+| --- | --- |
+| `TMDB_API_KEY` | your key — without it the site serves the 38-film demo catalog |
+| `TMDB_REGION` | `US` — last-resort fallback only |
+| `DISABLE_ACCOUNTS` | `1` |
+
+**Accounts are off in production, deliberately.** `data/users.js` persists to a JSON file, and
+serverless filesystems are read-only with no shared state between instances — a signup would
+appear to succeed and then vanish. `DISABLE_ACCOUNTS=1` makes `/api/auth/*` return 503 and the
+client hide the Sign in / Sign up UI, so nothing on the page is a dead end. Running locally
+without that variable, accounts behave exactly as documented above. To make them live, swap the
+internals of `data/users.js` for a hosted store; no other file changes.
+
+Region is detected per visitor from the edge's `x-vercel-ip-country` header, so an Indian
+visitor gets Indian streaming services without touching the selector. An explicit choice in the
+header dropdown always wins and is remembered in `localStorage`.
+
+Pushes to `main` deploy to production; pushes to any other branch get a preview URL.
+
 ---
 
 ## Attribution

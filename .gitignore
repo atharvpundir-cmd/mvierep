@@ -2,6 +2,7 @@ node_modules/
 .env
 .DS_Store
 data/users.json
+.vercel/
 
 # Claude Code keeps git worktrees here. They are nested repositories, so
 # `git add .` from the repo root would otherwise stage a useless gitlink.
