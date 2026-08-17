@@ -155,8 +155,9 @@ TMDB_API_KEY=xxx SEED_PASSWORD=something-strong COOKIE_SECURE=1 PORT=8080 node s
 
 ### Vercel
 
-The repo deploys as-is. `public/` is served from the CDN and `api/[...path].js` hands every
-`/api/*` request to the same `handleRequest` the local server uses, so there is one request
+The repo deploys as-is. `public/` is served from the CDN, and a rewrite in `vercel.json` sends
+every `/api/*` request to `api/index.js`, which hands it to the same `handleRequest` the local
+server uses, so there is one request
 path to reason about. `server.js` only binds a port when run directly (`require.main`), which
 is what lets the same file work in both places.
 
