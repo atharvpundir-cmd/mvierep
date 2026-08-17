@@ -160,19 +160,21 @@ The repo deploys as-is. `public/` is served from the CDN and `api/[...path].js` 
 path to reason about. `server.js` only binds a port when run directly (`require.main`), which
 is what lets the same file work in both places.
 
-Set these in **Project → Settings → Environment Variables**:
+**One environment variable to set**, in **Project → Settings → Environment Variables**:
 
 | Name | Value |
 | --- | --- |
 | `TMDB_API_KEY` | your key — without it the site serves the 38-film demo catalog |
-| `TMDB_REGION` | `US` — last-resort fallback only |
-| `DISABLE_ACCOUNTS` | `1` |
+
+Everything else is inferred. `TMDB_REGION` already defaults to `US`, and accounts switch
+themselves off when `VERCEL` is set in the environment.
 
 **Accounts are off in production, deliberately.** `data/users.js` persists to a JSON file, and
 serverless filesystems are read-only with no shared state between instances — a signup would
-appear to succeed and then vanish. `DISABLE_ACCOUNTS=1` makes `/api/auth/*` return 503 and the
-client hide the Sign in / Sign up UI, so nothing on the page is a dead end. Running locally
-without that variable, accounts behave exactly as documented above. To make them live, swap the
+appear to succeed and then vanish. So on Vercel `/api/auth/*` returns 503 and the client hides
+the Sign in / Sign up UI, and nothing on the page is a dead end. Locally, accounts behave
+exactly as documented above. Override the inference with `DISABLE_ACCOUNTS=1` to force them off
+or `DISABLE_ACCOUNTS=0` to force them on. To make them genuinely work in production, swap the
 internals of `data/users.js` for a hosted store; no other file changes.
 
 Region is detected per visitor from the edge's `x-vercel-ip-country` header, so an Indian

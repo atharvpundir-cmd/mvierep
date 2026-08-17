@@ -58,10 +58,19 @@ const TMDB_BASE = (process.env.TMDB_BASE || 'https://api.themoviedb.org/3').repl
 const DEFAULT_REGION = (process.env.TMDB_REGION || 'US').trim().toUpperCase();
 
 // Accounts are backed by a JSON file on disk (see data/users.js). Read-only
-// hosts - Vercel and friends - cannot support that, and a signup that silently
-// evaporates is worse than none, so the whole feature is switchable off. The
-// API refuses the endpoints and the client hides the UI; local dev is default-on.
-const ACCOUNTS_ENABLED = process.env.DISABLE_ACCOUNTS !== '1';
+// hosts cannot support that, and a signup that silently evaporates is worse
+// than none, so the whole feature switches off there. The API refuses the
+// endpoints and the client hides the UI.
+//
+// Vercel sets VERCEL=1 on every deployment, so the right default is inferred
+// rather than configured - one less thing to get wrong in a dashboard. Set
+// DISABLE_ACCOUNTS explicitly to force it either way: 1 off, 0 on.
+const ACCOUNTS_ENABLED =
+  process.env.DISABLE_ACCOUNTS === '1'
+    ? false
+    : process.env.DISABLE_ACCOUNTS === '0'
+      ? true
+      : !process.env.VERCEL;
 
 /* -------------------------------------------------------------- tmdb fetch */
 
