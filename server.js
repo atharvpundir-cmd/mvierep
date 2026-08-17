@@ -57,6 +57,23 @@ const LIVE = Boolean(API_KEY || API_TOKEN);
 const TMDB_BASE = (process.env.TMDB_BASE || 'https://api.themoviedb.org/3').replace(/\/$/, '');
 const DEFAULT_REGION = (process.env.TMDB_REGION || 'US').trim().toUpperCase();
 
+// Mirrors the REGIONS list the frontend offers. Anything outside it is not a
+// region a visitor can actually pick, so it is treated as absent rather than
+// forwarded upstream.
+const KNOWN_REGIONS = new Set([
+  'US', 'GB', 'CA', 'AU', 'IN', 'IE', 'NZ', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE',
+  'NO', 'DK', 'PL', 'PT', 'BR', 'MX', 'AR', 'JP', 'KR', 'SG', 'ZA', 'AE',
+]);
+
+// Errors carry two messages: `message` for the log, `public` for the response.
+// Anything without a `public` is treated as internal and never echoed back.
+function httpError(status, publicMessage, logMessage) {
+  const err = new Error(logMessage || publicMessage);
+  err.status = status;
+  err.public = publicMessage;
+  return err;
+}
+
 /* -------------------------------------------------------------- tmdb fetch */
 
 // Small TTL cache: TMDB rate-limits, and the rails re-request the same lists.
@@ -96,9 +113,14 @@ async function tmdb(endpoint, params = {}) {
   const res = await fetch(url, { headers });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    const err = new Error(`TMDB ${res.status}: ${body.slice(0, 300)}`);
-    err.status = res.status;
-    throw err;
+    // 404 is the one upstream status a visitor can act on (a title that does
+    // not exist); the rest collapse into a generic message so upstream detail
+    // and account state stay in the log.
+    throw httpError(
+      res.status === 404 ? 404 : 502,
+      res.status === 404 ? 'That title could not be found.' : 'The film database is unavailable right now.',
+      `TMDB ${res.status}: ${body.slice(0, 300)}`
+    );
   }
   const json = await res.json();
   cacheSet(cacheKey, json);
@@ -354,18 +376,12 @@ const routes = {
 
   async movie({ id, region }) {
     const movieId = Number(id);
-    if (!Number.isFinite(movieId)) {
-      const err = new Error('Invalid movie id');
-      err.status = 400;
-      throw err;
-    }
+    if (!Number.isInteger(movieId) || movieId <= 0) throw httpError(400, 'Invalid movie id');
 
     if (!LIVE) {
       const m = catalog.find((x) => x.id === movieId);
       if (!m) {
-        const err = new Error('That title is not in the demo catalog. Add a TMDB key for the full database.');
-        err.status = 404;
-        throw err;
+        throw httpError(404, 'That title is not in the demo catalog. Add a TMDB key for the full database.');
       }
       return {
         ...offlineCard(m),
@@ -461,17 +477,9 @@ const routes = {
   },
 
   async person({ id }) {
-    if (!LIVE) {
-      const err = new Error('Cast profiles need a TMDB API key.');
-      err.status = 501;
-      throw err;
-    }
+    if (!LIVE) throw httpError(501, 'Cast profiles need a TMDB API key.');
     const personId = Number(id);
-    if (!Number.isFinite(personId)) {
-      const err = new Error('Invalid person id');
-      err.status = 400;
-      throw err;
-    }
+    if (!Number.isInteger(personId) || personId <= 0) throw httpError(400, 'Invalid person id');
 
     const data = await tmdb(`/person/${personId}`, { append_to_response: 'movie_credits' });
 
@@ -554,8 +562,7 @@ function readJsonBody(req) {
     req.on('data', (c) => {
       size += c.length;
       if (size > MAX_BODY_BYTES) {
-        const err = new Error('Request body too large');
-        err.status = 413;
+        const err = httpError(413, 'Request body too large');
         // Stop accumulating but leave the socket up long enough to answer;
         // tearing it down here would surface as a connection reset instead.
         err.dropSocket = true;
@@ -572,9 +579,7 @@ function readJsonBody(req) {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        const err = new Error('Body must be valid JSON');
-        err.status = 400;
-        reject(err);
+        reject(httpError(400, 'Body must be valid JSON'));
       }
     });
     req.on('error', reject);
@@ -613,6 +618,32 @@ function noteFailure(key) {
   if (loginAttempts.size > 5000) loginAttempts.clear();
 }
 
+// Signup throttle, per IP. Keyed on address alone rather than address+email,
+// because unlike a login the attacker picks a fresh email every time.
+const signupAttempts = new Map();
+const SIGNUP_LIMIT = 5;
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+
+function tooManySignups(key) {
+  const rec = signupAttempts.get(key);
+  if (!rec) return false;
+  if (Date.now() - rec.first > SIGNUP_WINDOW_MS) {
+    signupAttempts.delete(key);
+    return false;
+  }
+  return rec.count >= SIGNUP_LIMIT;
+}
+
+function noteSignup(key) {
+  const rec = signupAttempts.get(key);
+  if (!rec || Date.now() - rec.first > SIGNUP_WINDOW_MS) {
+    signupAttempts.set(key, { count: 1, first: Date.now() });
+  } else {
+    rec.count++;
+  }
+  if (signupAttempts.size > 5000) signupAttempts.clear();
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function validateSignup({ name, email, password }) {
@@ -642,7 +673,12 @@ async function handleAuth(req, res, url) {
   // Requiring a JSON content type means a cross-site <form> post cannot reach
   // these handlers: forms can only send urlencoded/multipart, and anything
   // else triggers a CORS preflight this server never approves.
-  if (!String(req.headers['content-type'] || '').includes('application/json')) {
+  // Compared on the parsed media type, not as a substring: `includes` also
+  // accepts things like `multipart/form-data; boundary=application/json`, and
+  // this check is the only thing standing between these handlers and a
+  // cross-site request.
+  const mediaType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') {
     sendJson(res, 415, { error: 'Content-Type must be application/json.' });
     return;
   }
@@ -657,6 +693,16 @@ async function handleAuth(req, res, url) {
   const body = await readJsonBody(req);
 
   if (action === 'signup') {
+    // Signup was the one unauthenticated endpoint with no ceiling on it. Each
+    // call costs a key derivation and a full rewrite of the account file, so
+    // left open it is both a CPU sink and an unbounded disk write.
+    const ipKey = req.socket.remoteAddress || '?';
+    if (tooManySignups(ipKey)) {
+      sendJson(res, 429, { error: 'Too many accounts created. Try again later.' });
+      return;
+    }
+    noteSignup(ipKey);
+
     const problem = validateSignup(body);
     if (problem) {
       sendJson(res, 400, { error: problem });
@@ -666,7 +712,7 @@ async function handleAuth(req, res, url) {
       sendJson(res, 409, { error: 'An account with that email already exists.' });
       return;
     }
-    const user = users.createUser(body);
+    const user = await users.createUser(body);
     const { token, maxAge } = users.createSession(user.id);
     setSessionCookie(res, token, maxAge);
     sendJson(res, 201, { user: users.publicUser(user) });
@@ -681,7 +727,12 @@ async function handleAuth(req, res, url) {
     }
 
     const user = users.findByEmail(body.email);
-    const ok = user && users.verifyPassword(String(body.password || ''), user.password);
+    const password = String(body.password || '');
+    // Both branches perform a derivation so the response time does not reveal
+    // whether the address has an account.
+    const ok = user
+      ? await users.verifyPassword(password, user.password)
+      : await users.verifyDummy(password);
     if (!ok) {
       noteFailure(key);
       // Deliberately identical for "no such account" and "wrong password", so
@@ -710,8 +761,27 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+// A path like `/%` or `/%zz` makes decodeURIComponent throw. Left uncaught in
+// an async request handler that is an unhandled rejection, which takes the
+// whole process down, so a bad escape has to come back as a 400 instead.
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return null;
+  }
+}
+
 async function serveStatic(res, pathname) {
-  const rel = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+  const decoded = pathname === '/' ? '/index.html' : safeDecode(pathname);
+  // A NUL byte truncates the path inside libuv, so reject it before it reaches
+  // the filesystem rather than relying on the containment check alone.
+  if (decoded === null || decoded.includes('\0')) {
+    res.writeHead(400, { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' });
+    res.end('Bad request');
+    return;
+  }
+  const rel = decoded;
   // Resolve first, then verify containment, so `..` segments cannot escape.
   const target = path.resolve(PUBLIC_DIR, '.' + rel);
   if (target !== PUBLIC_DIR && !target.startsWith(PUBLIC_DIR + path.sep)) {
@@ -748,8 +818,48 @@ async function serveStatic(res, pathname) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+// Baseline headers for every response. Without a CSP the page is one bad
+// interpolation away from executing injected script; without frame-ancestors
+// the sign-in form can be framed and clickjacked.
+const CSP = [
+  "default-src 'self'",
+  // The theme bootstrap in <head> is inline, so it needs 'unsafe-inline'.
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  // Posters and stills come from TMDB; review avatars are gravatar URLs that
+  // TMDB hands back verbatim. Naming both hosts means an avatar pointing
+  // anywhere else - which a review author controls - simply does not load,
+  // instead of quietly reporting every reader's IP to a third party.
+  "img-src 'self' data: https://image.tmdb.org https://secure.gravatar.com https://www.gravatar.com",
+  "frame-src https://www.youtube-nocookie.com",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function setBaseHeaders(res) {
+  res.setHeader('content-security-policy', CSP);
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('permissions-policy', 'geolocation=(), microphone=(), camera=(), payment=()');
+}
+
+async function handleRequest(req, res) {
+  setBaseHeaders(res);
+
+  // A malformed Host header makes the URL constructor throw. The base only
+  // exists to satisfy the parser - nothing downstream reads the host - so a
+  // fixed placeholder is both safer and sufficient.
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    sendJson(res, 400, { error: 'Malformed request URL' });
+    return;
+  }
   const { pathname } = url;
 
   if (!pathname.startsWith('/api/')) {
@@ -769,7 +879,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('connection', 'close');
         res.on('finish', () => req.destroy());
       }
-      if (!res.headersSent) sendJson(res, status, { error: err.message || 'Request failed' });
+      if (!res.headersSent) sendJson(res, status, { error: err.public || 'Request failed' });
     }
     return;
   }
@@ -782,15 +892,35 @@ const server = http.createServer(async (req, res) => {
   }
 
   const params = Object.fromEntries(url.searchParams);
-  params.region = (params.region || DEFAULT_REGION).toUpperCase();
+  // Region reaches the TMDB cache key, so an unvalidated value lets anyone mint
+  // unlimited distinct keys, miss the cache every time and fan each request out
+  // into several upstream calls against a rate-limited quota.
+  const askedRegion = String(params.region || DEFAULT_REGION).toUpperCase();
+  params.region = KNOWN_REGIONS.has(askedRegion) ? askedRegion : DEFAULT_REGION;
 
   try {
     sendJson(res, 200, await handler(params));
   } catch (err) {
     const status = err.status >= 400 && err.status < 600 ? err.status : 502;
     console.error(`[api/${name}]`, err.message);
-    sendJson(res, status, { error: err.message || 'Upstream request failed' });
+    // The upstream body can carry provider detail that is useful in the log but
+    // has no business in a client response.
+    sendJson(res, status, { error: err.public || 'Upstream request failed' });
   }
+}
+
+const server = http.createServer((req, res) => {
+  // handleRequest is async: anything it throws becomes a rejected promise, and
+  // an unhandled rejection terminates the process under Node's default policy.
+  // One catch-all here is what keeps a single malformed request from being a
+  // denial of service against everyone else.
+  Promise.resolve()
+    .then(() => handleRequest(req, res))
+    .catch((err) => {
+      console.error('[request]', err && err.message);
+      if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
+      else res.end();
+    });
 });
 
 /* --------------------------------------------------------------- bootstrap */
@@ -798,27 +928,45 @@ const server = http.createServer(async (req, res) => {
 const SEED = {
   name: process.env.SEED_NAME || 'Atharv Pundir',
   email: (process.env.SEED_EMAIL || 'atharv@cineplus.app').toLowerCase(),
-  password: process.env.SEED_PASSWORD || 'CinePlus@2026',
+  // A hardcoded fallback password is a published default: it ships in the
+  // source, so every deployment that never set SEED_PASSWORD has the same
+  // known credentials. Generating one per install means an unconfigured
+  // deployment still has an account nobody but its operator can sign in to.
+  password: process.env.SEED_PASSWORD || crypto.randomBytes(12).toString('base64url'),
 };
-const seeded = users.ensureAccount(SEED);
-users.pruneSessions();
 
-server.listen(PORT, () => {
-  console.log(`\n  CinePlus  ->  http://localhost:${PORT}\n`);
-  if (seeded) {
-    console.log('  Seeded a starter account so you can sign in immediately:');
-    console.log(`    email:    ${seeded.email}`);
-    console.log(`    password: ${seeded.password}`);
-    console.log('  Change it, or set SEED_EMAIL / SEED_PASSWORD in .env before first run.\n');
-  } else {
-    console.log(`  Accounts: ${users.count()} registered (sign in at /#/login)\n`);
-  }
-  if (LIVE) {
-    console.log(
-      `  TMDB: live (${API_TOKEN ? 'v4 read token' : 'v3 api key'}), region ${DEFAULT_REGION}\n`
-    );
-  } else {
-    console.log('  TMDB: no key found - serving the bundled demo catalog.');
-    console.log('  Add TMDB_API_KEY=... to .env for live ratings, reviews and streaming.\n');
-  }
+async function start() {
+  const seeded = await users.ensureAccount(SEED);
+  users.pruneSessions();
+
+  server.listen(PORT, () => {
+    console.log(`\n  CinePlus  ->  http://localhost:${PORT}\n`);
+    if (seeded) {
+      console.log('  Seeded a starter account so you can sign in immediately:');
+      console.log(`    email:    ${seeded.email}`);
+      console.log(`    password: ${seeded.password}`);
+      if (!process.env.SEED_PASSWORD) {
+        console.log('  (generated for this install - copy it now, it is not stored in plaintext)');
+      }
+      console.log('  Change it, or set SEED_EMAIL / SEED_PASSWORD in .env before first run.\n');
+    } else {
+      console.log(`  Accounts: ${users.count()} registered (sign in at /#/login)\n`);
+    }
+    if (LIVE) {
+      console.log(
+        `  TMDB: live (${API_TOKEN ? 'v4 read token' : 'v3 api key'}), region ${DEFAULT_REGION}\n`
+      );
+    } else {
+      console.log('  TMDB: no key found - serving the bundled demo catalog.');
+      console.log('  Add TMDB_API_KEY=... to .env for live ratings, reviews and streaming.\n');
+    }
+    if (!process.env.COOKIE_SECURE && process.env.NODE_ENV === 'production') {
+      console.warn('  WARNING: COOKIE_SECURE is not set. Set COOKIE_SECURE=1 when serving over HTTPS.\n');
+    }
+  });
+}
+
+start().catch((err) => {
+  console.error('Failed to start:', err);
+  process.exit(1);
 });

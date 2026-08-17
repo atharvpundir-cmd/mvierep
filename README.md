@@ -45,27 +45,41 @@ prints the credentials to the console:
 ```
 Seeded a starter account so you can sign in immediately:
   email:    atharv@cineplus.app
-  password: CinePlus@2026
+  password: 1drYSIW9xg4f2oro
+  (generated for this install - copy it now, it is not stored in plaintext)
 ```
 
-**Change that password**, or pick your own before the first run by setting `SEED_EMAIL` and
-`SEED_PASSWORD` in `.env`. Anyone can also create their own account at `#/signup`.
+That password is **generated per install**, so two deployments never share it. Copy it when
+it is printed; it exists only as a scrypt verifier afterwards. Pick your own before the first
+run by setting `SEED_EMAIL` and `SEED_PASSWORD` in `.env`. Anyone can also create their own
+account at `#/signup`.
 
 How accounts are handled:
 
 - Passwords are stored as **scrypt** verifiers with a random per-user salt, compared with a
-  constant-time equality check. The plaintext is never written anywhere.
+  constant-time equality check. The plaintext is never written anywhere. The derivation runs
+  on the threadpool, not the event loop, so a burst of sign-ins cannot stall the site.
 - Session tokens are 32 random bytes; only their **SHA-256 digest** is stored, so a leaked
   copy of `data/users.json` cannot be replayed as a login.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. Set `COOKIE_SECURE=1` behind HTTPS to
   add the `Secure` flag.
-- The auth endpoints require a JSON content type, which is what stops a cross-site form post
-  from reaching them.
+- The auth endpoints require a JSON content type — compared as a parsed media type, not a
+  substring — which is what stops a cross-site form post from reaching them.
 - Failed logins are rate-limited per IP + email, and the error message is identical whether
-  the account exists or the password was wrong — the form can't be used to find out who has
-  signed up.
+  the account exists or the password was wrong. A login for an address with no account still
+  performs a full derivation, so the *timing* does not give away who has signed up either.
+- Signups are rate-limited per IP (5/hour), so account creation cannot be used to exhaust
+  CPU or grow the account file without bound.
 
 `data/users.json` is gitignored. It is the account database; don't commit it.
+
+### Response headers
+
+Every response carries a Content-Security-Policy (`default-src 'self'`, with TMDB and
+gravatar allowed for images and youtube-nocookie for the trailer frame), plus `nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a `Permissions-Policy`. The
+`frame-ancestors 'none'` directive is what keeps the sign-in form from being framed and
+clickjacked.
 
 ---
 

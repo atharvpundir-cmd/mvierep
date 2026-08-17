@@ -54,6 +54,27 @@ const esc = (s) =>
 
 const img = (path, size) => (path ? `${state.config.imageBase}/${size}${path}` : null);
 
+// esc() is an HTML escaper, and inside style="..." the browser decodes those
+// entities *before* the CSS parser sees the value - so an escaped quote turns
+// back into a real quote and can close url('...') early. Anything heading for a
+// CSS url() gets the characters that could break out removed outright.
+const cssUrl = (u) => String(u ?? '').replace(/["'()\\\s]/g, '');
+
+// A review avatar path is whatever the review's author put on their profile,
+// and TMDB passes absolute URLs straight through. Only the image hosts the app
+// actually expects are allowed to load.
+const AVATAR_HOSTS = new Set(['image.tmdb.org', 'secure.gravatar.com', 'www.gravatar.com']);
+
+function safeAvatar(src) {
+  if (!src) return null;
+  try {
+    const u = new URL(src, location.origin);
+    return u.protocol === 'https:' && AVATAR_HOSTS.has(u.hostname) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 const initials = (name) =>
   String(name || '?')
     .split(/\s+/)
@@ -196,7 +217,7 @@ function heroHtml(hero, eyebrow) {
   const backdrop = img(hero.backdrop, 'w1280');
   const { h, h2 } = placeholderHues(hero.title);
   const bg = backdrop
-    ? `background-image:url('${esc(backdrop)}')`
+    ? `background-image:url('${esc(cssUrl(backdrop))}')`
     : `background:linear-gradient(140deg, hsl(${h} var(--ph-s) var(--ph-l1)), hsl(${h2} var(--ph-s) var(--ph-l2)))`;
 
   return `<section class="hero">
@@ -443,9 +464,9 @@ function reviewsSectionHtml(movie) {
   } else {
     inner = `<div class="reviews">${movie.reviews
       .map((r) => {
-        const avatarSrc = r.avatar?.startsWith('/http')
-          ? r.avatar.slice(1)
-          : img(r.avatar, 'w185');
+        const avatarSrc = safeAvatar(
+          r.avatar?.startsWith('/http') ? r.avatar.slice(1) : img(r.avatar, 'w185')
+        );
         const avatar = avatarSrc
           ? `<img class="review-avatar" src="${esc(avatarSrc)}" alt="" loading="lazy"
                data-fb="review-avatar-initials" data-fb-text="${esc(initials(r.name || r.author))}" />`
@@ -507,7 +528,7 @@ async function viewMovie(id) {
 
   main.innerHTML = `
     <div class="detail-hero">
-      ${backdrop ? `<div class="detail-backdrop" style="background-image:url('${esc(backdrop)}')"></div>` : ''}
+      ${backdrop ? `<div class="detail-backdrop" style="background-image:url('${esc(cssUrl(backdrop))}')"></div>` : ''}
       <div class="page"><div class="detail-grid">
         <div class="detail-poster">${posterHtml(m, 'w500')}</div>
         <div>

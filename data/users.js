@@ -53,9 +53,21 @@ function save() {
 
 /* ---------------------------------------------------------------- passwords */
 
-function hashPassword(password) {
+// scrypt is deliberately expensive, so it must not run on the event loop: the
+// sync variant blocks every other in-flight request for the whole derivation,
+// which turns the login and signup forms into a cheap denial-of-service lever.
+// The callback form hands the work to the threadpool instead.
+function scrypt(password, salt, keylen, opts) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, opts, (err, derived) =>
+      err ? reject(err) : resolve(derived)
+    );
+  });
+}
+
+async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
-  const derived = crypto.scryptSync(password, salt, SCRYPT.keylen, {
+  const derived = await scrypt(password, salt, SCRYPT.keylen, {
     N: SCRYPT.N,
     r: SCRYPT.r,
     p: SCRYPT.p,
@@ -63,12 +75,13 @@ function hashPassword(password) {
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${derived.toString('hex')}`;
 }
 
-function verifyPassword(password, stored) {
+async function verifyPassword(password, stored) {
   try {
     const [scheme, N, r, p, saltHex, hashHex] = String(stored).split('$');
     if (scheme !== 'scrypt') return false;
     const expected = Buffer.from(hashHex, 'hex');
-    const actual = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length, {
+    if (!expected.length) return false;
+    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, {
       N: Number(N),
       r: Number(r),
       p: Number(p),
@@ -77,6 +90,20 @@ function verifyPassword(password, stored) {
   } catch {
     return false;
   }
+}
+
+// A login for an address with no account used to skip the hash entirely and
+// answer in microseconds, while a real address paid for a full derivation. That
+// gap is a reliable account-enumeration oracle no matter how carefully the two
+// responses are worded, so the no-account path burns an equivalent derivation
+// against this throwaway verifier.
+const DUMMY_VERIFIER = `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${crypto
+  .randomBytes(16)
+  .toString('hex')}$${crypto.randomBytes(SCRYPT.keylen).toString('hex')}`;
+
+async function verifyDummy(password) {
+  await verifyPassword(password, DUMMY_VERIFIER);
+  return false;
 }
 
 /* -------------------------------------------------------------------- users */
@@ -96,16 +123,16 @@ function publicUser(u) {
   return u ? { id: u.id, name: u.name, email: u.email, createdAt: u.createdAt } : null;
 }
 
-function createUser({ name, email, password }) {
+async function createUser({ name, email, password }) {
   const user = {
     id: crypto.randomUUID(),
     name: String(name).trim(),
     email: normEmail(email),
-    password: hashPassword(password),
+    password: await hashPassword(password),
     createdAt: new Date().toISOString(),
   };
   db.users.push(user);
-  save();
+  await save();
   return user;
 }
 
@@ -160,9 +187,9 @@ function destroySession(token) {
 // until somebody signs up. Seed one so the app is loginable out of the box.
 // Keyed on the email rather than "is the table empty" so it stays idempotent
 // without clobbering accounts that already exist.
-function ensureAccount({ name, email, password }) {
+async function ensureAccount({ name, email, password }) {
   if (findByEmail(email)) return null;
-  createUser({ name, email, password });
+  await createUser({ name, email, password });
   return { email: normEmail(email), password };
 }
 
@@ -175,6 +202,7 @@ module.exports = {
   findById,
   publicUser,
   verifyPassword,
+  verifyDummy,
   createSession,
   userForToken,
   destroySession,
